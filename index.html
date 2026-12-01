@@ -560,28 +560,28 @@ button.btn:disabled { opacity: .5; }
     var list = sortedForFile();
     var xml = buildXml(list);
     var base = 'Phone Entries ' + stampNow();
-    // Android's share menu only accepts some file types; .xml may not be one of them,
-    // so fall back to the same XML in a .txt file
-    var tries = [{ name: base + '.xml', type: 'application/xml' }, { name: base + '.xml', type: 'text/xml' }, { name: base + '.txt', type: 'text/plain' }];
+    // Chrome and Edge on Android refuse to share .xml files ("Permission denied") even when
+    // canShare says yes, so the same XML always goes out as .txt, which Import Entries reads
+    var name = base + '.txt';
+    var f = null, ok = false;
     if (navigator.share && navigator.canShare && typeof File === 'function') {
-      for (var i = 0; i < tries.length; i++) {
-        var f = new File([xml], tries[i].name, { type: tries[i].type });
-        var ok = false;
-        try { ok = navigator.canShare({ files: [f] }); } catch (e) { ok = false; }
-        if (ok) {
-          navigator.share({ files: [f], title: base, text: list.length + ' contract entries from my phone' })
-            .then(function () { markAllSent(); toast('Handed to the share menu. Send the email to finish.', 4500); })
-            .catch(function (e) {
-              if (e && e.name === 'AbortError') toast('Not sent');
-              else toast('Could not share: ' + (e && e.message ? e.message : e), 6000);
-            });
-          return;
-        }
-      }
+      try { f = new File([xml], name, { type: 'text/plain' }); ok = navigator.canShare({ files: [f] }); } catch (e) { ok = false; }
+    }
+    if (ok) {
+      navigator.share({ files: [f], title: base, text: list.length + ' contract entries from my phone' })
+        .then(function () { markAllSent(); toast('Handed to the share menu. Send the email to finish.', 4500); })
+        .catch(function (e) {
+          if (e && e.name === 'AbortError') toast('Not sent');
+          else saveForEmail(name, xml, 'Sharing was refused (' + (e && e.message ? e.message : e) + '), so the file was saved instead.\n\n');
+        });
+      return;
     }
     // no file sharing here (a desktop browser, for example): save it to attach by hand
-    download(base + '.xml', xml, 'application/xml');
-    if (confirm('Saved "' + base + '.xml" to Downloads. Attach it to an email to yourself.\n\nMark these entries as sent?')) markAllSent();
+    saveForEmail(name, xml, '');
+  }
+  function saveForEmail(name, xml, why) {
+    download(name, xml, 'text/plain');
+    if (confirm(why + 'Saved "' + name + '" to Downloads. Attach it to an email to yourself.\n\nMark these entries as sent?')) markAllSent();
   }
   function onBackup() {
     closeMenu();
