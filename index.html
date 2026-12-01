@@ -131,6 +131,12 @@ button.btn:disabled { opacity: .5; }
   max-width: calc(100% - 32px); font-size: 14px; z-index: 20; box-shadow: 0 6px 18px rgba(0,0,0,.25);
 }
 .err { color: var(--danger); font-size: 14px; margin-top: 8px; }
+.note-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; margin: 10px 0 4px; }
+.note-head label { margin: 0; }
+button.mini {
+  font: inherit; font-size: 13px; font-weight: 600; color: var(--brand); background: var(--brand-soft);
+  border: 1px solid var(--line); border-radius: 8px; padding: 4px 12px; min-height: 32px; cursor: pointer;
+}
 </style>
 </head>
 <body>
@@ -173,7 +179,10 @@ button.btn:disabled { opacity: .5; }
       <select id="fCategory"></select>
       <input type="text" id="fCategoryOther" class="other hidden" placeholder="Category name" maxlength="100">
 
-      <label for="fNote">Note</label>
+      <div class="note-head">
+        <label for="fNote">Note</label>
+        <button type="button" class="mini" id="copyNote">Copy</button>
+      </div>
       <textarea id="fNote" rows="5"></textarea>
 
       <div class="err hidden" id="formErr"></div>
@@ -477,6 +486,23 @@ button.btn:disabled { opacity: .5; }
       resetForm();
     }
   }
+  function copyNote() {
+    var t = $('fNote');
+    var text = t.value;
+    if (!text) { toast('The note is empty'); return; }
+    function viaSelect() {
+      // older fallback: select the text and copy it, then put the cursor back
+      var s = t.selectionStart, e = t.selectionEnd, ok = false;
+      t.select();
+      try { ok = document.execCommand('copy'); } catch (x) { ok = false; }
+      t.setSelectionRange(s, e);
+      t.blur();
+      toast(ok ? 'Note copied' : 'Could not copy. Press and hold in the note to copy it.', ok ? 2000 : 5000);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () { toast('Note copied'); }, viaSelect);
+    } else viaSelect();
+  }
   function onDelete() {
     if (!editingId) return;
     if (!confirm('Delete this entry from the phone?')) return;
@@ -638,6 +664,7 @@ button.btn:disabled { opacity: .5; }
   $('hMinus').addEventListener('click', function () { stepHours(-0.5); });
   $('hPlus').addEventListener('click', function () { stepHours(0.5); });
   $('fNote').addEventListener('input', autoGrow);
+  $('copyNote').addEventListener('click', copyNote);
   $('fClient').addEventListener('change', function () {
     $('fClientOther').classList.toggle('hidden', this.value !== OTHER);
     if (this.value === OTHER) $('fClientOther').focus();
