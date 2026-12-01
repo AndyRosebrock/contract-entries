@@ -1,0 +1,661 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f5f73">
+<title>Contract Entries</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<style>
+:root {
+  --bg: #f4f2ec;
+  --card: #ffffff;
+  --ink: #1d2327;
+  --muted: #66707a;
+  --line: #dcd8ce;
+  --brand: #1f5f73;
+  --brand-ink: #ffffff;
+  --brand-soft: #e3eef1;
+  --note: #fffde0;
+  --warn: #9a4b00;
+  --danger: #b3261e;
+  --ok: #2e7d32;
+  --radius: 12px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #15191c;
+    --card: #1f2529;
+    --ink: #e8eaec;
+    --muted: #9aa4ad;
+    --line: #333b41;
+    --brand: #4fa3bb;
+    --brand-ink: #0d1a1f;
+    --brand-soft: #1d3138;
+    --note: #2b2a1c;
+    --warn: #f0a35c;
+    --danger: #f2867e;
+    --ok: #7cc47f;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+header {
+  position: sticky; top: 0; z-index: 5;
+  background: var(--brand); color: var(--brand-ink);
+  display: flex; align-items: center; gap: 8px;
+  padding: calc(10px + env(safe-area-inset-top)) 16px 10px;
+}
+header h1 { font-size: 18px; margin: 0; flex: 1; font-weight: 600; }
+header .count { font-size: 13px; opacity: .9; }
+.icon-btn {
+  background: transparent; border: 0; color: inherit; font-size: 22px; line-height: 1;
+  width: 40px; height: 40px; border-radius: 20px; cursor: pointer;
+}
+.icon-btn:active { background: rgba(255,255,255,.15); }
+main { max-width: 560px; margin: 0 auto; padding: 12px 16px 24px; }
+.card {
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 14px; margin-bottom: 14px;
+}
+.card h2 { font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 0 0 10px; font-weight: 600; }
+.editing-flag { color: var(--warn); font-weight: 600; text-transform: none; letter-spacing: 0; }
+label { display: block; font-size: 13px; color: var(--muted); margin: 10px 0 4px; }
+label:first-of-type { margin-top: 0; }
+input, select, textarea {
+  width: 100%; font: inherit; color: var(--ink); background: var(--card);
+  border: 1px solid var(--line); border-radius: 8px; padding: 10px; min-height: 44px;
+}
+input:focus, select:focus, textarea:focus { outline: 2px solid var(--brand); outline-offset: 0; border-color: var(--brand); }
+textarea { background: var(--note); min-height: 120px; resize: vertical; }
+.row { display: flex; gap: 10px; }
+.row > div { flex: 1; min-width: 0; }
+.hours { display: flex; align-items: stretch; gap: 6px; }
+.hours input { text-align: center; }
+.step {
+  flex: 0 0 44px; border: 1px solid var(--line); background: var(--brand-soft); color: var(--ink);
+  border-radius: 8px; font-size: 20px; cursor: pointer;
+}
+.other { margin-top: 6px; }
+.hidden { display: none !important; }
+.btns { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
+button.btn {
+  font: inherit; font-weight: 600; border-radius: 10px; min-height: 46px; padding: 0 16px;
+  border: 1px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer;
+}
+button.primary { background: var(--brand); border-color: var(--brand); color: var(--brand-ink); flex: 1; }
+button.danger { color: var(--danger); }
+button.wide { width: 100%; }
+button.btn:disabled { opacity: .5; }
+.send-card { display: flex; flex-direction: column; gap: 8px; }
+.send-card p { margin: 0; color: var(--muted); font-size: 14px; }
+.list { list-style: none; margin: 0; padding: 0; }
+.day { font-size: 13px; font-weight: 600; color: var(--muted); margin: 14px 0 6px; }
+.day:first-child { margin-top: 0; }
+.entry {
+  display: block; width: 100%; text-align: left; font: inherit; color: inherit;
+  background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+  padding: 10px 12px; margin-bottom: 8px; cursor: pointer;
+}
+.entry.current { outline: 2px solid var(--warn); }
+.entry .top { display: flex; gap: 8px; align-items: baseline; }
+.entry .hrs { font-weight: 700; min-width: 44px; }
+.entry .what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.entry .note { color: var(--muted); font-size: 14px; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.badge { font-size: 11px; font-weight: 700; padding: 2px 6px; border-radius: 6px; white-space: nowrap; }
+.badge.unsent { background: var(--brand-soft); color: var(--brand); }
+.badge.sent { color: var(--ok); border: 1px solid currentColor; }
+.empty { color: var(--muted); text-align: center; padding: 18px 0; }
+.lists-info { font-size: 13px; color: var(--muted); margin-top: 8px; }
+.lists-info.warn { color: var(--warn); }
+.menu {
+  position: fixed; top: calc(56px + env(safe-area-inset-top)); right: 10px; z-index: 10;
+  background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0,0,0,.18); min-width: 230px; overflow: hidden;
+}
+.menu button {
+  display: block; width: 100%; text-align: left; font: inherit; color: var(--ink);
+  background: none; border: 0; padding: 14px 16px; cursor: pointer;
+}
+.menu button + button { border-top: 1px solid var(--line); }
+.menu button.danger { color: var(--danger); }
+.toast {
+  position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); transform: translateX(-50%);
+  background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 10px;
+  max-width: calc(100% - 32px); font-size: 14px; z-index: 20; box-shadow: 0 6px 18px rgba(0,0,0,.25);
+}
+.err { color: var(--danger); font-size: 14px; margin-top: 8px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Contract Entries</h1>
+  <span class="count" id="hdrCount"></span>
+  <button class="icon-btn" id="menuBtn" aria-label="More options" aria-haspopup="true">&#8942;</button>
+</header>
+<div class="menu hidden" id="menu" role="menu">
+  <button id="mLoadLists" role="menuitem">Load Client/Category lists&hellip;</button>
+  <button id="mBackup" role="menuitem">Save backup to Downloads</button>
+  <button id="mClearSent" role="menuitem" class="danger">Clear sent entries&hellip;</button>
+</div>
+<input type="file" id="listsFile" accept=".xml,.txt,text/xml,application/xml,text/plain" class="hidden">
+
+<main>
+  <section class="card" id="formCard">
+    <h2 id="formTitle">New entry</h2>
+    <form id="entryForm" autocomplete="off" novalidate>
+      <div class="row">
+        <div>
+          <label for="fDate">Date</label>
+          <input type="date" id="fDate" required>
+        </div>
+        <div>
+          <label for="fHours">Hours</label>
+          <div class="hours">
+            <button type="button" class="step" id="hMinus" aria-label="Half an hour less">&minus;</button>
+            <input type="text" inputmode="decimal" id="fHours" placeholder="0.0">
+            <button type="button" class="step" id="hPlus" aria-label="Half an hour more">+</button>
+          </div>
+        </div>
+      </div>
+
+      <label for="fClient">Client</label>
+      <select id="fClient"></select>
+      <input type="text" id="fClientOther" class="other hidden" placeholder="Client name" maxlength="50">
+
+      <label for="fCategory">Category</label>
+      <select id="fCategory"></select>
+      <input type="text" id="fCategoryOther" class="other hidden" placeholder="Category name" maxlength="100">
+
+      <label for="fNote">Note</label>
+      <textarea id="fNote" rows="5"></textarea>
+
+      <div class="err hidden" id="formErr"></div>
+      <div class="btns">
+        <button type="submit" class="btn primary" id="saveBtn">Save entry</button>
+        <button type="button" class="btn hidden" id="cancelBtn">Cancel</button>
+        <button type="button" class="btn danger hidden" id="deleteBtn">Delete</button>
+      </div>
+    </form>
+    <div class="lists-info" id="listsInfo"></div>
+  </section>
+
+  <section class="card send-card">
+    <button type="button" class="btn primary wide" id="sendBtn">Send Entries</button>
+    <p id="sendHint">Builds one file with every entry on this phone and opens the share menu. Pick Outlook and email it to yourself.</p>
+  </section>
+
+  <section class="card">
+    <h2>Entries on this phone</h2>
+    <div id="entryList"></div>
+  </section>
+</main>
+<div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  var KEY_ENTRIES = 'c2k.entries.v1';
+  var KEY_LISTS = 'c2k.lists.v1';
+  var KEY_PREFS = 'c2k.prefs.v1';
+  var OTHER = '\u0001other';
+
+  var entries = load(KEY_ENTRIES, []);
+  var lists = load(KEY_LISTS, null);
+  var prefs = load(KEY_PREFS, {});
+  var editingId = null;
+
+  var $ = function (id) { return document.getElementById(id); };
+
+  // ------------------------------------------------------------ storage
+  function load(key, fallback) {
+    try {
+      var s = localStorage.getItem(key);
+      return s ? JSON.parse(s) : fallback;
+    } catch (e) { return fallback; }
+  }
+  function save(key, value) {
+    try {
+      localStorage.setItem(key, JSON.stringify(value));
+      return true;
+    } catch (e) {
+      toast('Could not save on this phone: ' + e.message, 6000);
+      return false;
+    }
+  }
+  function askPersist() {
+    try {
+      if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
+    } catch (e) { /* not supported */ }
+  }
+
+  // ------------------------------------------------------------ helpers
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function isoDay(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  function today() { return isoDay(new Date()); }
+  function stampNow() {
+    var d = new Date();
+    return isoDay(d) + ' ' + pad(d.getHours()) + pad(d.getMinutes());
+  }
+  function isoLocal(d) {
+    var off = -d.getTimezoneOffset();
+    var sign = off >= 0 ? '+' : '-';
+    off = Math.abs(off);
+    return isoDay(d) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()) +
+      sign + pad(Math.floor(off / 60)) + ':' + pad(off % 60);
+  }
+  function newId() {
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+    var b = new Uint8Array(16);
+    crypto.getRandomValues(b);
+    b[6] = (b[6] & 0x0f) | 0x40; b[8] = (b[8] & 0x3f) | 0x80;
+    var h = Array.prototype.map.call(b, function (x) { return (x + 256).toString(16).slice(1); }).join('');
+    return h.slice(0, 8) + '-' + h.slice(8, 12) + '-' + h.slice(12, 16) + '-' + h.slice(16, 20) + '-' + h.slice(20);
+  }
+  function fmtDay(iso) {
+    var p = iso.split('-');
+    var d = new Date(+p[0], +p[1] - 1, +p[2]);
+    return d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+  }
+  function fmtHours(h) {
+    var r = Math.round(h * 100) / 100;
+    return Math.abs(r * 10 - Math.round(r * 10)) < 1e-9 ? r.toFixed(1) : r.toFixed(2);
+  }
+  function xmlEsc(s) {
+    return String(s)
+      .replace(/[^\x09\x0A\x0D\x20-퟿-�\uD800-􏰀-\uDFFF]/g, '')
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+  }
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  var toastTimer;
+  function toast(msg, ms) {
+    var t = $('toast');
+    t.textContent = msg;
+    t.classList.remove('hidden');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.classList.add('hidden'); }, ms || 3000);
+  }
+
+  // ------------------------------------------------------------ lists
+  function clientNames() {
+    if (!lists) return { active: [], inactive: [] };
+    var a = [], i = [];
+    lists.clients.forEach(function (c) { (c.active ? a : i).push(c.name); });
+    return { active: a, inactive: i };
+  }
+  // same rule as the database: a client with its own categories lists only those,
+  // any other client lists every active category
+  function categoriesFor(client) {
+    if (!lists) return [];
+    var own = client ? lists.categories.filter(function (c) { return c.client === client; }) : [];
+    var use = own.length ? own : lists.categories;
+    return use.map(function (c) { return c.name; }).sort(function (x, y) { return x.localeCompare(y); });
+  }
+  function opt(sel, value, text) {
+    var o = document.createElement('option');
+    o.value = value; o.textContent = text;
+    sel.appendChild(o);
+    return o;
+  }
+  function fillClients(selected) {
+    var sel = $('fClient');
+    sel.innerHTML = '';
+    var names = clientNames();
+    opt(sel, '', 'Choose a client').disabled = true;
+    names.active.forEach(function (n) { opt(sel, n, n); });
+    if (names.inactive.length) {
+      var g = document.createElement('optgroup');
+      g.label = 'Inactive clients';
+      names.inactive.forEach(function (n) {
+        var o = document.createElement('option'); o.value = n; o.textContent = n; g.appendChild(o);
+      });
+      sel.appendChild(g);
+    }
+    opt(sel, OTHER, 'Other…');
+    setChoice(sel, $('fClientOther'), selected);
+  }
+  function fillCategories(client, selected) {
+    var sel = $('fCategory');
+    sel.innerHTML = '';
+    opt(sel, '', 'Choose a category').disabled = true;
+    categoriesFor(client).forEach(function (n) { opt(sel, n, n); });
+    opt(sel, OTHER, 'Other…');
+    setChoice(sel, $('fCategoryOther'), selected);
+  }
+  // selects a value, or "Other..." with the value typed in, or nothing
+  function setChoice(sel, other, value) {
+    var found = false;
+    if (value) {
+      for (var i = 0; i < sel.options.length; i++) {
+        if (sel.options[i].value === value && value !== OTHER) { found = true; break; }
+      }
+    }
+    if (found) { sel.value = value; other.value = ''; }
+    else if (value || sel.options.length <= 2) { sel.value = OTHER; other.value = value || ''; }
+    else { sel.value = ''; other.value = ''; }
+    other.classList.toggle('hidden', sel.value !== OTHER);
+  }
+  function choiceValue(sel, other) {
+    return (sel.value === OTHER ? other.value : sel.value).trim();
+  }
+  function showListsInfo() {
+    var info = $('listsInfo');
+    if (!lists) {
+      info.textContent = 'No Client/Category lists loaded yet. Use ⋮ > Load Client/Category lists, or pick Other and type them.';
+      info.className = 'lists-info warn';
+    } else {
+      info.textContent = 'Lists from ' + (lists.created || 'unknown date').replace('T', ' ').slice(0, 16) + ': ' +
+        lists.clients.length + ' clients, ' + lists.categories.length + ' categories.';
+      info.className = 'lists-info';
+    }
+  }
+  function parseLists(text) {
+    var doc = new DOMParser().parseFromString(text, 'application/xml');
+    if (doc.getElementsByTagName('parsererror').length) throw new Error('That file is not valid XML.');
+    var root = doc.documentElement;
+    if (root.nodeName !== 'PhoneLists') throw new Error('That is not a Client/Category lists file.');
+    var out = { id: root.getAttribute('id') || '', created: root.getAttribute('created') || '', clients: [], categories: [] };
+    Array.prototype.forEach.call(root.getElementsByTagName('Client'), function (c) {
+      var n = (c.getAttribute('name') || '').trim();
+      if (n) out.clients.push({ name: n, active: c.getAttribute('active') === '1' });
+    });
+    Array.prototype.forEach.call(root.getElementsByTagName('Category'), function (c) {
+      var n = (c.getAttribute('name') || '').trim();
+      if (n) out.categories.push({ name: n, client: (c.getAttribute('client') || '').trim() });
+    });
+    if (!out.clients.length) throw new Error('That lists file has no clients in it.');
+    return out;
+  }
+
+  // ------------------------------------------------------------ form
+  function defaultDate() {
+    // a date picked for the last entry is reused the same day (catching up on past days),
+    // otherwise today
+    return (prefs.lastDate && prefs.lastDateSetOn === today()) ? prefs.lastDate : today();
+  }
+  function resetForm() {
+    editingId = null;
+    $('formTitle').textContent = 'New entry';
+    $('fDate').value = defaultDate();
+    $('fHours').value = '';
+    fillClients(prefs.lastClient || '');
+    fillCategories(currentClient(), '');
+    $('fNote').value = '';
+    autoGrow();
+    $('saveBtn').textContent = 'Save entry';
+    $('cancelBtn').classList.add('hidden');
+    $('deleteBtn').classList.add('hidden');
+    hideErr();
+    renderList();
+  }
+  function currentClient() { return choiceValue($('fClient'), $('fClientOther')); }
+  function editEntry(id) {
+    var e = entries.filter(function (x) { return x.id === id; })[0];
+    if (!e) return;
+    editingId = id;
+    var t = $('formTitle');
+    t.textContent = 'Edit entry ';
+    if (e.sent) t.appendChild(el('span', 'editing-flag', '(already sent: if it was imported, change it at home instead)'));
+    $('fDate').value = e.date;
+    $('fHours').value = fmtHours(e.hours);
+    fillClients(e.client);
+    fillCategories(e.client, e.category);
+    $('fNote').value = e.note;
+    autoGrow();
+    $('saveBtn').textContent = 'Save changes';
+    $('cancelBtn').classList.remove('hidden');
+    $('deleteBtn').classList.remove('hidden');
+    hideErr();
+    renderList();
+    $('formCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  function parseHours(s) {
+    s = String(s).trim().replace(',', '.');
+    if (s === '') return NaN;
+    if (!/^\d*\.?\d*$/.test(s)) return NaN;
+    return parseFloat(s);
+  }
+  function stepHours(delta) {
+    var h = parseHours($('fHours').value);
+    if (isNaN(h)) h = 0;
+    h = Math.max(0, Math.round((h + delta) * 2) / 2);
+    $('fHours').value = fmtHours(h);
+  }
+  function showErr(msg) { var e = $('formErr'); e.textContent = msg; e.classList.remove('hidden'); }
+  function hideErr() { $('formErr').classList.add('hidden'); }
+  function autoGrow() {
+    var t = $('fNote');
+    t.style.height = 'auto';
+    t.style.height = Math.max(120, Math.min(t.scrollHeight + 2, 480)) + 'px';
+  }
+  function onSave(ev) {
+    ev.preventDefault();
+    var date = $('fDate').value;
+    var hours = parseHours($('fHours').value);
+    var client = currentClient();
+    var category = choiceValue($('fCategory'), $('fCategoryOther'));
+    var note = $('fNote').value.replace(/\s+$/, '');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return showErr('Pick a date.');
+    if (isNaN(hours) || hours < 0 || hours > 24) return showErr('Enter the hours, from 0 to 24.');
+    if (!client) return showErr('Choose a client.');
+    if (!category) return showErr('Choose a category.');
+    if (client.length > 50) return showErr('The client name can be at most 50 characters.');
+    if (category.length > 100) return showErr('The category can be at most 100 characters.');
+    hideErr();
+
+    var now = isoLocal(new Date());
+    if (editingId) {
+      entries.forEach(function (e) {
+        if (e.id === editingId) {
+          e.date = date; e.hours = hours; e.client = client; e.category = category; e.note = note;
+          e.changed = now; e.sent = false;
+        }
+      });
+    } else {
+      entries.push({ id: newId(), saved: now, date: date, hours: hours, client: client, category: category, note: note, sent: false });
+    }
+    prefs.lastClient = client;
+    prefs.lastDate = date;
+    prefs.lastDateSetOn = today();
+    if (save(KEY_ENTRIES, entries)) {
+      save(KEY_PREFS, prefs);
+      askPersist();
+      toast(editingId ? 'Changes saved' : 'Entry saved');
+      resetForm();
+    }
+  }
+  function onDelete() {
+    if (!editingId) return;
+    if (!confirm('Delete this entry from the phone?')) return;
+    entries = entries.filter(function (e) { return e.id !== editingId; });
+    save(KEY_ENTRIES, entries);
+    toast('Entry deleted');
+    resetForm();
+  }
+
+  // ------------------------------------------------------------ list
+  function renderList() {
+    var box = $('entryList');
+    box.innerHTML = '';
+    var unsent = entries.filter(function (e) { return !e.sent; }).length;
+    $('hdrCount').textContent = entries.length ? (unsent ? unsent + ' unsent' : 'all sent') : '';
+    $('sendBtn').disabled = entries.length === 0;
+    if (!entries.length) {
+      box.appendChild(el('div', 'empty', 'No entries yet.'));
+      return;
+    }
+    var sorted = entries.slice().sort(function (a, b) {
+      return a.date === b.date ? (a.saved < b.saved ? 1 : -1) : (a.date < b.date ? 1 : -1);
+    });
+    var lastDay = null;
+    sorted.forEach(function (e) {
+      if (e.date !== lastDay) {
+        lastDay = e.date;
+        var dayTotal = sorted.filter(function (x) { return x.date === e.date; })
+          .reduce(function (s, x) { return s + x.hours; }, 0);
+        box.appendChild(el('div', 'day', fmtDay(e.date) + ' · ' + fmtHours(dayTotal) + ' h'));
+      }
+      var b = el('button', 'entry' + (e.id === editingId ? ' current' : ''));
+      b.type = 'button';
+      var top = el('div', 'top');
+      top.appendChild(el('span', 'hrs', fmtHours(e.hours) + ' h'));
+      top.appendChild(el('span', 'what', e.client + ' · ' + e.category));
+      top.appendChild(el('span', 'badge ' + (e.sent ? 'sent' : 'unsent'), e.sent ? 'Sent' : 'Unsent'));
+      b.appendChild(top);
+      if (e.note) b.appendChild(el('div', 'note', e.note.split('\n')[0]));
+      b.addEventListener('click', function () { editEntry(e.id); });
+      box.appendChild(b);
+    });
+  }
+
+  // ------------------------------------------------------------ the entries file
+  function buildXml(list) {
+    var x = ['<?xml version="1.0" encoding="UTF-8"?>',
+      '<PhoneEntries version="1" created="' + xmlEsc(isoLocal(new Date())) + '" lists="' + xmlEsc(lists ? lists.id : '') + '" count="' + list.length + '">'];
+    list.forEach(function (e) {
+      x.push('  <Entry id="' + xmlEsc(e.id) + '" saved="' + xmlEsc(e.saved) + '"' + (e.changed ? ' changed="' + xmlEsc(e.changed) + '"' : '') + '>');
+      x.push('    <Date>' + xmlEsc(e.date) + '</Date>');
+      x.push('    <Hours>' + xmlEsc(String(e.hours)) + '</Hours>');
+      x.push('    <Client>' + xmlEsc(e.client) + '</Client>');
+      x.push('    <Category>' + xmlEsc(e.category) + '</Category>');
+      x.push('    <Note>' + xmlEsc(e.note) + '</Note>');
+      x.push('  </Entry>');
+    });
+    x.push('</PhoneEntries>', '');
+    return x.join('\n');
+  }
+  function sortedForFile() {
+    return entries.slice().sort(function (a, b) {
+      return a.date === b.date ? (a.saved < b.saved ? -1 : 1) : (a.date < b.date ? -1 : 1);
+    });
+  }
+  function download(name, text, type) {
+    var url = URL.createObjectURL(new Blob([text], { type: type }));
+    var a = document.createElement('a');
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
+  }
+  function markAllSent() {
+    var now = isoLocal(new Date());
+    entries.forEach(function (e) { if (!e.sent) { e.sent = true; e.sentAt = now; } });
+    save(KEY_ENTRIES, entries);
+    renderList();
+  }
+  function onSend() {
+    if (!entries.length) return;
+    var list = sortedForFile();
+    var xml = buildXml(list);
+    var base = 'Phone Entries ' + stampNow();
+    // Android's share menu only accepts some file types; .xml may not be one of them,
+    // so fall back to the same XML in a .txt file
+    var tries = [{ name: base + '.xml', type: 'application/xml' }, { name: base + '.xml', type: 'text/xml' }, { name: base + '.txt', type: 'text/plain' }];
+    if (navigator.share && navigator.canShare && typeof File === 'function') {
+      for (var i = 0; i < tries.length; i++) {
+        var f = new File([xml], tries[i].name, { type: tries[i].type });
+        var ok = false;
+        try { ok = navigator.canShare({ files: [f] }); } catch (e) { ok = false; }
+        if (ok) {
+          navigator.share({ files: [f], title: base, text: list.length + ' contract entries from my phone' })
+            .then(function () { markAllSent(); toast('Handed to the share menu. Send the email to finish.', 4500); })
+            .catch(function (e) {
+              if (e && e.name === 'AbortError') toast('Not sent');
+              else toast('Could not share: ' + (e && e.message ? e.message : e), 6000);
+            });
+          return;
+        }
+      }
+    }
+    // no file sharing here (a desktop browser, for example): save it to attach by hand
+    download(base + '.xml', xml, 'application/xml');
+    if (confirm('Saved "' + base + '.xml" to Downloads. Attach it to an email to yourself.\n\nMark these entries as sent?')) markAllSent();
+  }
+  function onBackup() {
+    closeMenu();
+    if (!entries.length) { toast('No entries to back up'); return; }
+    var base = 'Phone Entries backup ' + stampNow() + '.xml';
+    download(base, buildXml(sortedForFile()), 'application/xml');
+    toast('Saved ' + base + ' to Downloads', 4500);
+  }
+  function onClearSent() {
+    closeMenu();
+    var n = entries.filter(function (e) { return e.sent; }).length;
+    if (!n) { toast('No sent entries to clear'); return; }
+    if (!confirm('Remove the ' + n + ' sent ' + (n === 1 ? 'entry' : 'entries') + ' from this phone?\n\nOnly do this after they are imported at home.')) return;
+    entries = entries.filter(function (e) { return !e.sent; });
+    save(KEY_ENTRIES, entries);
+    if (editingId && !entries.some(function (e) { return e.id === editingId; })) resetForm();
+    renderList();
+    toast(n + (n === 1 ? ' entry' : ' entries') + ' cleared');
+  }
+
+  // ------------------------------------------------------------ menu
+  function closeMenu() { $('menu').classList.add('hidden'); }
+  $('menuBtn').addEventListener('click', function (ev) {
+    ev.stopPropagation();
+    $('menu').classList.toggle('hidden');
+  });
+  document.addEventListener('click', function (ev) {
+    if (!$('menu').contains(ev.target)) closeMenu();
+  });
+  $('mLoadLists').addEventListener('click', function () { closeMenu(); $('listsFile').click(); });
+  $('mBackup').addEventListener('click', onBackup);
+  $('mClearSent').addEventListener('click', onClearSent);
+  $('listsFile').addEventListener('change', function () {
+    var f = this.files && this.files[0];
+    this.value = '';
+    if (!f) return;
+    f.text().then(function (text) {
+      var l = parseLists(text);
+      lists = l;
+      save(KEY_LISTS, lists);
+      var keepClient = currentClient(), keepCat = choiceValue($('fCategory'), $('fCategoryOther'));
+      fillClients(keepClient);
+      fillCategories(currentClient(), keepCat);
+      showListsInfo();
+      toast('Loaded ' + l.clients.length + ' clients and ' + l.categories.length + ' categories', 4000);
+    }).catch(function (e) { toast(e.message || String(e), 6000); });
+  });
+
+  // ------------------------------------------------------------ wiring
+  $('entryForm').addEventListener('submit', onSave);
+  $('cancelBtn').addEventListener('click', resetForm);
+  $('deleteBtn').addEventListener('click', onDelete);
+  $('sendBtn').addEventListener('click', onSend);
+  $('hMinus').addEventListener('click', function () { stepHours(-0.5); });
+  $('hPlus').addEventListener('click', function () { stepHours(0.5); });
+  $('fNote').addEventListener('input', autoGrow);
+  $('fClient').addEventListener('change', function () {
+    $('fClientOther').classList.toggle('hidden', this.value !== OTHER);
+    if (this.value === OTHER) $('fClientOther').focus();
+    fillCategories(currentClient(), '');
+  });
+  $('fClientOther').addEventListener('change', function () { fillCategories(currentClient(), choiceValue($('fCategory'), $('fCategoryOther'))); });
+  $('fCategory').addEventListener('change', function () {
+    $('fCategoryOther').classList.toggle('hidden', this.value !== OTHER);
+    if (this.value === OTHER) $('fCategoryOther').focus();
+  });
+
+  showListsInfo();
+  resetForm();
+
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    navigator.serviceWorker.register('sw.js').catch(function () { /* still works online */ });
+  }
+})();
+</script>
+</body>
+</html>
