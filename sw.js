@@ -1,6 +1,6 @@
 // Keeps the entry page working with no signal. The page's own files are served from
 // this cache; entries themselves live in the page's storage, never here.
-var CACHE = 'contract-entries-v3';
+var CACHE = 'contract-entries-v4';
 var FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', function (e) {

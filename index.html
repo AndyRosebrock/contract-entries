@@ -148,6 +148,7 @@ button.mini {
 <div class="menu hidden" id="menu" role="menu">
   <button id="mLoadLists" role="menuitem">Load Client/Category lists&hellip;</button>
   <button id="mBackup" role="menuitem">Save backup to Downloads</button>
+  <button id="mRestore" role="menuitem">Restore last sent&hellip;</button>
   <button id="mClearSent" role="menuitem" class="danger">Clear sent entries&hellip;</button>
 </div>
 <input type="file" id="listsFile" accept=".xml,.txt,text/xml,application/xml,text/plain" class="hidden">
@@ -197,7 +198,7 @@ button.mini {
 
   <section class="card send-card">
     <button type="button" class="btn primary wide" id="sendBtn">Send Entries</button>
-    <p id="sendHint">Builds one file with every entry on this phone and opens the share menu. Pick Outlook and email it to yourself.</p>
+    <p id="sendHint">Builds one file with every entry on this phone and opens the share menu. Pick Outlook and email it to yourself. Sent entries then leave this list.</p>
   </section>
 
   <section class="card">
@@ -214,6 +215,7 @@ button.mini {
   var KEY_ENTRIES = 'c2k.entries.v1';
   var KEY_LISTS = 'c2k.lists.v1';
   var KEY_PREFS = 'c2k.prefs.v1';
+  var KEY_LASTSENT = 'c2k.lastsent.v1';
   var OTHER = '\u0001other';
 
   var entries = load(KEY_ENTRIES, []);
@@ -575,11 +577,21 @@ button.mini {
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
   }
-  function markAllSent() {
+  // sent entries leave the list; the last batch is kept aside in case the email never went
+  function removeSent(list) {
     var now = isoLocal(new Date());
-    entries.forEach(function (e) { if (!e.sent) { e.sent = true; e.sentAt = now; } });
+    var ids = {};
+    list.forEach(function (e) { ids[e.id] = true; });
+    var batch = list.map(function (e) { var c = JSON.parse(JSON.stringify(e)); c.sent = true; c.sentAt = now; return c; });
+    if (!save(KEY_LASTSENT, { at: now, entries: batch })) return;
+    entries = entries.filter(function (e) { return !ids[e.id]; });
     save(KEY_ENTRIES, entries);
+    if (editingId && !entries.some(function (e) { return e.id === editingId; })) resetForm();
     renderList();
+  }
+  function sentMsg(n) {
+    return (n === 1 ? '1 entry' : n + ' entries') + ' sent and removed from this list. ' +
+      'If the email didn’t go, ⋮ > Restore last sent brings them back.';
   }
   function onSend() {
     if (!entries.length) return;
@@ -595,19 +607,37 @@ button.mini {
     }
     if (ok) {
       navigator.share({ files: [f], title: base, text: list.length + ' contract entries from my phone' })
-        .then(function () { markAllSent(); toast('Handed to the share menu. Send the email to finish.', 4500); })
+        .then(function () { removeSent(list); toast(sentMsg(list.length), 6000); })
         .catch(function (e) {
           if (e && e.name === 'AbortError') toast('Not sent');
-          else saveForEmail(name, xml, 'Sharing was refused (' + (e && e.message ? e.message : e) + '), so the file was saved instead.\n\n');
+          else saveForEmail(list, name, xml, 'Sharing was refused (' + (e && e.message ? e.message : e) + '), so the file was saved instead.\n\n');
         });
       return;
     }
     // no file sharing here (a desktop browser, for example): save it to attach by hand
-    saveForEmail(name, xml, '');
+    saveForEmail(list, name, xml, '');
   }
-  function saveForEmail(name, xml, why) {
+  function saveForEmail(list, name, xml, why) {
     download(name, xml, 'text/plain');
-    if (confirm(why + 'Saved "' + name + '" to Downloads. Attach it to an email to yourself.\n\nMark these entries as sent?')) markAllSent();
+    if (confirm(why + 'Saved "' + name + '" to Downloads. Attach it to an email to yourself.\n\nRemove these entries from the list now?')) {
+      removeSent(list);
+      toast(sentMsg(list.length), 6000);
+    }
+  }
+  function onRestore() {
+    closeMenu();
+    var last = load(KEY_LASTSENT, null);
+    var have = {};
+    entries.forEach(function (e) { have[e.id] = true; });
+    var back = last && last.entries ? last.entries.filter(function (e) { return !have[e.id]; }) : [];
+    if (!back.length) { toast(last ? 'The last sent entries are already in the list' : 'Nothing has been sent yet'); return; }
+    if (!confirm('Put back the ' + (back.length === 1 ? 'entry' : back.length + ' entries') + ' sent ' +
+      String(last.at).replace('T', ' ').slice(0, 16) + '?\n\nThey come back marked Sent. Send Entries sends them again, ' +
+      'and Import Entries skips any that are already in the database.')) return;
+    entries = entries.concat(back);
+    save(KEY_ENTRIES, entries);
+    renderList();
+    toast((back.length === 1 ? '1 entry' : back.length + ' entries') + ' restored');
   }
   function onBackup() {
     closeMenu();
@@ -639,6 +669,7 @@ button.mini {
   });
   $('mLoadLists').addEventListener('click', function () { closeMenu(); $('listsFile').click(); });
   $('mBackup').addEventListener('click', onBackup);
+  $('mRestore').addEventListener('click', onRestore);
   $('mClearSent').addEventListener('click', onClearSent);
   $('listsFile').addEventListener('change', function () {
     var f = this.files && this.files[0];
