@@ -327,14 +327,8 @@ button.mini {
     var names = clientNames();
     opt(sel, '', 'Choose a client').disabled = true;
     names.active.forEach(function (n) { opt(sel, n, n); });
-    if (names.inactive.length) {
-      var g = document.createElement('optgroup');
-      g.label = 'Inactive clients';
-      names.inactive.forEach(function (n) {
-        var o = document.createElement('option'); o.value = n; o.textContent = n; g.appendChild(o);
-      });
-      sel.appendChild(g);
-    }
+    // inactive clients stay out of the list, except one an entry being edited already uses
+    if (selected && names.inactive.indexOf(selected) >= 0) opt(sel, selected, selected);
     opt(sel, OTHER, 'Other…');
     setChoice(sel, $('fClientOther'), selected);
   }
