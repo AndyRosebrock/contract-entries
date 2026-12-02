@@ -307,12 +307,21 @@ button.mini {
     lists.clients.forEach(function (c) { (c.active ? a : i).push(c.name); });
     return { active: a, inactive: i };
   }
-  // same rule as the database: a client with its own categories lists only those,
-  // any other client lists every active category
+  // a client with its own categories lists only those, and so does a related client
+  // ("Mote Marine Laboratory (maintenance)" gets Mote's). Any other client (Journal, say)
+  // lists the categories that belong to no client, leaving out other clients' projects.
+  // A category whose owner isn't in the client list counts as no one's.
   function categoriesFor(client) {
     if (!lists) return [];
-    var own = client ? lists.categories.filter(function (c) { return c.client === client; }) : [];
-    var use = own.length ? own : lists.categories;
+    var own = client ? lists.categories.filter(function (c) {
+      return c.client && (c.client === client || client.indexOf(c.client) === 0);
+    }) : [];
+    var use = own;
+    if (!own.length) {
+      var known = {};
+      lists.clients.forEach(function (c) { known[c.name] = true; });
+      use = lists.categories.filter(function (c) { return !c.client || !known[c.client]; });
+    }
     return use.map(function (c) { return c.name; }).sort(function (x, y) { return x.localeCompare(y); });
   }
   function opt(sel, value, text) {
@@ -336,7 +345,11 @@ button.mini {
     var sel = $('fCategory');
     sel.innerHTML = '';
     opt(sel, '', 'Choose a category').disabled = true;
-    categoriesFor(client).forEach(function (n) { opt(sel, n, n); });
+    var names = categoriesFor(client);
+    names.forEach(function (n) { opt(sel, n, n); });
+    // an entry being edited keeps its category as a choice even if this client wouldn't list it
+    if (selected && names.indexOf(selected) < 0 && lists &&
+        lists.categories.some(function (c) { return c.name === selected; })) opt(sel, selected, selected);
     opt(sel, OTHER, 'Other…');
     setChoice(sel, $('fCategoryOther'), selected);
   }
