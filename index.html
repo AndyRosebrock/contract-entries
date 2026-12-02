@@ -151,7 +151,7 @@ button.mini {
   <button id="mRestore" role="menuitem">Restore last sent&hellip;</button>
   <button id="mClearSent" role="menuitem" class="danger">Clear sent entries&hellip;</button>
 </div>
-<input type="file" id="listsFile" accept=".xml,.txt,text/xml,application/xml,text/plain" class="hidden">
+<input type="file" id="listsFile" accept=".xml,.txt,.text,text/xml,application/xml,text/plain" class="hidden">
 
 <main>
   <section class="card" id="formCard">
@@ -198,7 +198,7 @@ button.mini {
 
   <section class="card send-card">
     <button type="button" class="btn primary wide" id="sendBtn">Send Entries</button>
-    <p id="sendHint">Builds one file with every entry on this phone and opens the share menu. Pick Outlook and email it to yourself. Sent entries then leave this list.</p>
+    <p id="sendHint">Builds one file with every entry on this phone and opens the share menu. Pick Outlook and email it to yourself, then open the attachment on the PC to import it. Sent entries then leave this list.</p>
   </section>
 
   <section class="card">
@@ -606,8 +606,9 @@ button.mini {
     var xml = buildXml(list);
     var base = 'Phone Entries ' + stampNow();
     // Chrome and Edge on Android refuse to share .xml files ("Permission denied") even when
-    // canShare says yes, so the same XML always goes out as .txt, which Import Entries reads
-    var name = base + '.txt';
+    // canShare says yes. Chrome does allow .text (as text/plain), and on the PC opening a
+    // .text file imports it into Contract Hours. Import Entries reads it too.
+    var name = base + '.text';
     var f = null, ok = false;
     if (navigator.share && navigator.canShare && typeof File === 'function') {
       try { f = new File([xml], name, { type: 'text/plain' }); ok = navigator.canShare({ files: [f] }); } catch (e) { ok = false; }
