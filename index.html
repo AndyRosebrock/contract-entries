@@ -137,6 +137,15 @@ button.mini {
   font: inherit; font-size: 13px; font-weight: 600; color: var(--brand); background: var(--brand-soft);
   border: 1px solid var(--line); border-radius: 8px; padding: 4px 12px; min-height: 32px; cursor: pointer;
 }
+button.mini:disabled { opacity: .5; }
+.photos { display: flex; flex-wrap: wrap; gap: 12px; padding-top: 6px; }
+.photo { position: relative; width: 76px; height: 76px; }
+.photo img { width: 100%; height: 100%; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); display: block; }
+.photo button {
+  position: absolute; top: -8px; right: -8px; width: 30px; height: 30px; border-radius: 15px; padding: 0;
+  border: 1px solid var(--line); background: var(--card); color: var(--danger); font-size: 18px; line-height: 1; cursor: pointer;
+}
+.badge.pics { color: var(--muted); border: 1px solid var(--line); }
 </style>
 </head>
 <body>
@@ -151,6 +160,7 @@ button.mini {
   <button id="mRestore" role="menuitem">Restore last sent&hellip;</button>
   <button id="mClearSent" role="menuitem" class="danger">Clear sent entries&hellip;</button>
 </div>
+<input type="file" id="photoFiles" accept="image/*" multiple class="hidden">
 <input type="file" id="listsFile" accept=".xml,.txt,.text,text/xml,application/xml,text/plain" class="hidden">
 
 <main>
@@ -185,6 +195,12 @@ button.mini {
         <button type="button" class="mini" id="copyNote">Copy</button>
       </div>
       <textarea id="fNote" rows="5"></textarea>
+
+      <div class="note-head">
+        <label id="photosLabel">Photos</label>
+        <button type="button" class="mini" id="addPhotos">Add Photos</button>
+      </div>
+      <div class="photos" id="photoStrip"></div>
 
       <div class="err hidden" id="formErr"></div>
       <div class="btns">
@@ -223,6 +239,11 @@ button.mini {
   var prefs = load(KEY_PREFS, {});
   var editingId = null;
 
+  var MAX_PHOTOS = 10;                // per entry
+  var PHOTO_SIDE = 2048;              // longest side sent, in pixels
+  var MAX_SEND = 12 * 1024 * 1024;    // photo text in one file, so the email isn't refused
+  var formPhotos = [];                // photos on the entry in the form: { id, thumb, b64 until saved }
+
   var $ = function (id) { return document.getElementById(id); };
 
   // ------------------------------------------------------------ storage
@@ -245,6 +266,62 @@ button.mini {
     try {
       if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
     } catch (e) { /* not supported */ }
+  }
+
+  // ------------------------------------------------------------ photo storage
+  // Photos are too big for localStorage, so they live in IndexedDB, already as the text that
+  // goes in the file. An entry only holds their IDs.
+  var photoDb = null;
+  function openPhotos() {
+    if (!photoDb) {
+      photoDb = new Promise(function (ok, fail) {
+        var r = indexedDB.open('c2k-photos', 1);
+        r.onupgradeneeded = function () { r.result.createObjectStore('photos', { keyPath: 'id' }); };
+        r.onsuccess = function () { ok(r.result); };
+        r.onerror = function () { fail(r.error); };
+      });
+      photoDb.catch(function () { photoDb = null; });
+    }
+    return photoDb;
+  }
+  // runs work(store) in one transaction; resolves once it is safely stored
+  function withPhotos(mode, work) {
+    return openPhotos().then(function (db) {
+      return new Promise(function (ok, fail) {
+        var t = db.transaction('photos', mode), out = work(t.objectStore('photos'));
+        t.oncomplete = function () { ok(out); };
+        t.onerror = t.onabort = function () { fail(t.error || new Error('storage is full')); };
+      });
+    });
+  }
+  function getPhotos(ids) {
+    if (!ids.length) return Promise.resolve({});
+    return withPhotos('readonly', function (s) {
+      var got = {};
+      ids.forEach(function (id) {
+        s.get(id).onsuccess = function () { if (this.result) got[id] = this.result; };
+      });
+      return got;
+    });
+  }
+  function photoIds(list) {
+    return list.reduce(function (a, e) { return a.concat(e.photos || []); }, []);
+  }
+  // drops photos that no entry here, and none in the last batch sent, uses any more
+  function tidyPhotos() {
+    var now, last;
+    try {
+      now = JSON.parse(localStorage.getItem(KEY_ENTRIES) || '[]');
+      last = JSON.parse(localStorage.getItem(KEY_LASTSENT) || '{}');
+    } catch (e) { return; }           // can't tell what is in use, so leave them all
+    var keep = {};
+    photoIds(now.concat(entries, last.entries || [])).concat(formPhotos.map(function (p) { return p.id; }))
+      .forEach(function (id) { keep[id] = true; });
+    withPhotos('readwrite', function (s) {
+      s.getAllKeys().onsuccess = function () {
+        this.result.forEach(function (id) { if (!keep[id]) s.delete(id); });
+      };
+    }).catch(function () { /* next time */ });
   }
 
   // ------------------------------------------------------------ helpers
@@ -398,6 +475,79 @@ button.mini {
     return out;
   }
 
+  // ------------------------------------------------------------ photos on the form
+  function drawTo(img, side, quality) {
+    var k = Math.min(1, side / Math.max(img.naturalWidth, img.naturalHeight));
+    var c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(img.naturalWidth * k));
+    c.height = Math.max(1, Math.round(img.naturalHeight * k));
+    var g = c.getContext('2d');
+    g.fillStyle = '#fff';             // behind a see-through picture
+    g.fillRect(0, 0, c.width, c.height);
+    g.drawImage(img, 0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', quality);
+  }
+  // a smaller upright copy; redrawing it also leaves out the camera's hidden details
+  // (where it was taken, for one)
+  function readPhoto(file) {
+    var url = URL.createObjectURL(file), img = new Image();
+    return new Promise(function (ok, fail) {
+      img.onload = ok;
+      img.onerror = function () { fail(new Error('not a picture this phone can read')); };
+      img.src = url;
+    }).then(function () {
+      var big = drawTo(img, PHOTO_SIDE, 0.82);
+      if (big.indexOf('data:image/jpeg;base64,') !== 0) throw new Error('could not convert it');
+      return { id: newId(), thumb: drawTo(img, 200, 0.75), b64: big.slice(big.indexOf(',') + 1) };
+    }).finally(function () { URL.revokeObjectURL(url); });
+  }
+  function showPhotos() {
+    var box = $('photoStrip');
+    box.innerHTML = '';
+    formPhotos.forEach(function (p, i) {
+      var d = el('div', 'photo');
+      var img = el('img');
+      img.alt = 'Photo ' + (i + 1);
+      if (p.thumb) img.src = p.thumb;
+      var x = el('button', '', '\u00d7');
+      x.type = 'button';
+      x.setAttribute('aria-label', 'Remove photo ' + (i + 1));
+      x.addEventListener('click', function () {
+        formPhotos = formPhotos.filter(function (q) { return q !== p; });
+        showPhotos();
+      });
+      d.appendChild(img);
+      d.appendChild(x);
+      box.appendChild(d);
+    });
+    $('photosLabel').textContent = 'Photos' + (formPhotos.length ? ' (' + formPhotos.length + ' of ' + MAX_PHOTOS + ')' : '');
+    $('addPhotos').disabled = adding || formPhotos.length >= MAX_PHOTOS;
+    $('addPhotos').textContent = adding ? 'Adding\u2026' : 'Add Photos';
+    $('saveBtn').disabled = adding || saving;
+  }
+  var adding = false, saving = false, formTurn = 0;   // formTurn: which entry the form is on
+  function onPhotosPicked() {
+    var files = Array.prototype.slice.call(this.files || []);
+    this.value = '';
+    if (!files.length) return;
+    var room = MAX_PHOTOS - formPhotos.length;
+    var msg = files.length > room ? 'An entry can have up to ' + MAX_PHOTOS + ' photos, so only the first ' + room + ' were added' : '';
+    var bad = 0, turn = formTurn;
+    adding = true;
+    showPhotos();
+    // one at a time: full-size pictures take a lot of memory
+    files.slice(0, room).reduce(function (before, f) {
+      return before.then(function () { return readPhoto(f); }).then(function (p) {
+        if (turn === formTurn) { formPhotos.push(p); showPhotos(); }
+      }).catch(function () { bad++; });
+    }, Promise.resolve()).then(function () {
+      adding = false;
+      showPhotos();
+      if (bad) msg = (bad === 1 ? '1 file' : bad + ' files') + ' could not be read as a photo';
+      if (msg) toast(msg, 5000);
+    });
+  }
+
   // ------------------------------------------------------------ form
   function defaultDate() {
     // a date picked for the last entry is reused the same day (catching up on past days),
@@ -406,6 +556,9 @@ button.mini {
   }
   function resetForm() {
     editingId = null;
+    formTurn++;
+    formPhotos = [];
+    showPhotos();
     $('formTitle').textContent = 'New entry';
     $('fDate').value = defaultDate();
     $('fHours').value = '';
@@ -424,6 +577,14 @@ button.mini {
     var e = entries.filter(function (x) { return x.id === id; })[0];
     if (!e) return;
     editingId = id;
+    var turn = ++formTurn;
+    formPhotos = (e.photos || []).map(function (p) { return { id: p }; });
+    showPhotos();
+    getPhotos(e.photos || []).then(function (got) {
+      if (turn !== formTurn) return;
+      formPhotos.forEach(function (p) { if (got[p.id]) p.thumb = got[p.id].thumb; });
+      showPhotos();
+    }).catch(function () { toast('Could not read the photos on this phone', 5000); });
     var t = $('formTitle');
     t.textContent = 'Edit entry ';
     if (e.sent) t.appendChild(el('span', 'editing-flag', '(already sent: if it was imported, change it at home instead)'));
@@ -442,7 +603,7 @@ button.mini {
   }
   function parseHours(s) {
     s = String(s).trim().replace(',', '.');
-    if (s === '') return NaN;
+    if (s === '') return 0;           // left as it was, showing 0.0
     if (!/^\d*\.?\d*$/.test(s)) return NaN;
     return parseFloat(s);
   }
@@ -461,6 +622,7 @@ button.mini {
   }
   function onSave(ev) {
     ev.preventDefault();
+    if (adding || saving) return;
     var date = $('fDate').value;
     var hours = parseHours($('fHours').value);
     var client = currentClient();
@@ -474,16 +636,33 @@ button.mini {
     if (category.length > 100) return showErr('The category can be at most 100 characters.');
     hideErr();
 
+    // the photos first, then the entry that points to them
+    var fresh = formPhotos.filter(function (p) { return p.b64; });
+    var ids = formPhotos.map(function (p) { return p.id; });
+    if (!fresh.length) return finishSave(date, hours, client, category, note, ids);
+    saving = true;
+    showPhotos();
+    withPhotos('readwrite', function (s) {
+      fresh.forEach(function (p) { s.put({ id: p.id, thumb: p.thumb, b64: p.b64 }); });
+    }).then(function () {
+      saving = false;
+      finishSave(date, hours, client, category, note, ids);
+    }, function (e) {
+      saving = false;
+      showErr('The photos could not be saved on this phone (' + (e && e.message ? e.message : e) + '), so the entry was not saved.');
+    }).then(showPhotos);
+  }
+  function finishSave(date, hours, client, category, note, ids) {
     var now = isoLocal(new Date());
     if (editingId) {
       entries.forEach(function (e) {
         if (e.id === editingId) {
           e.date = date; e.hours = hours; e.client = client; e.category = category; e.note = note;
-          e.changed = now; e.sent = false;
+          e.photos = ids; e.changed = now; e.sent = false;
         }
       });
     } else {
-      entries.push({ id: newId(), saved: now, date: date, hours: hours, client: client, category: category, note: note, sent: false });
+      entries.push({ id: newId(), saved: now, date: date, hours: hours, client: client, category: category, note: note, photos: ids, sent: false });
     }
     prefs.lastClient = client;
     prefs.lastDate = date;
@@ -493,6 +672,7 @@ button.mini {
       askPersist();
       toast(editingId ? 'Changes saved' : 'Entry saved');
       resetForm();
+      tidyPhotos();
     }
   }
   function copyNote() {
@@ -519,6 +699,7 @@ button.mini {
     save(KEY_ENTRIES, entries);
     toast('Entry deleted');
     resetForm();
+    tidyPhotos();
   }
 
   // ------------------------------------------------------------ list
@@ -548,6 +729,8 @@ button.mini {
       var top = el('div', 'top');
       top.appendChild(el('span', 'hrs', fmtHours(e.hours) + ' h'));
       top.appendChild(el('span', 'what', e.client + ' · ' + e.category));
+      var pics = (e.photos || []).length;
+      if (pics) top.appendChild(el('span', 'badge pics', pics === 1 ? '1 photo' : pics + ' photos'));
       top.appendChild(el('span', 'badge ' + (e.sent ? 'sent' : 'unsent'), e.sent ? 'Sent' : 'Unsent'));
       b.appendChild(top);
       if (e.note) b.appendChild(el('div', 'note', e.note.split('\n')[0]));
@@ -557,7 +740,8 @@ button.mini {
   }
 
   // ------------------------------------------------------------ the entries file
-  function buildXml(list) {
+  // got: the stored photos, by ID (see getPhotos)
+  function buildXml(list, got) {
     var x = ['<?xml version="1.0" encoding="UTF-8"?>',
       '<PhoneEntries version="1" created="' + xmlEsc(isoLocal(new Date())) + '" lists="' + xmlEsc(lists ? lists.id : '') + '" count="' + list.length + '">'];
     list.forEach(function (e) {
@@ -567,6 +751,12 @@ button.mini {
       x.push('    <Client>' + xmlEsc(e.client) + '</Client>');
       x.push('    <Category>' + xmlEsc(e.category) + '</Category>');
       x.push('    <Note>' + xmlEsc(e.note) + '</Note>');
+      var pics = (e.photos || []).filter(function (id) { return got[id]; });
+      if (pics.length) {
+        x.push('    <Photos>');
+        pics.forEach(function (id) { x.push('      <Photo id="' + xmlEsc(id) + '">' + got[id].b64 + '</Photo>'); });
+        x.push('    </Photos>');
+      }
       x.push('  </Entry>');
     });
     x.push('</PhoneEntries>', '');
@@ -584,26 +774,53 @@ button.mini {
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
   }
-  // sent entries leave the list; the last batch is kept aside in case the email never went
-  function removeSent(list) {
+  // the oldest entries whose photos fit in one email; at least one entry
+  function firstBatch(list, got) {
+    var size = 0, n = 0;
+    while (n < list.length) {
+      var add = (list[n].photos || []).reduce(function (s, id) { return s + (got[id] ? got[id].b64.length : 0); }, 0);
+      if (n && add && size + add > MAX_SEND) break;
+      size += add;
+      n++;
+    }
+    return list.slice(0, n);
+  }
+  // sent entries leave the list; the last batch is kept aside in case the email never went.
+  // When photos split a send over several emails, they all count as that one batch.
+  function removeSent(list, more) {
     var now = isoLocal(new Date());
     var ids = {};
     list.forEach(function (e) { ids[e.id] = true; });
     var batch = list.map(function (e) { var c = JSON.parse(JSON.stringify(e)); c.sent = true; c.sentAt = now; return c; });
-    if (!save(KEY_LASTSENT, { at: now, entries: batch })) return;
+    var last = load(KEY_LASTSENT, null);
+    if (last && last.more) batch = last.entries.filter(function (e) { return !ids[e.id]; }).concat(batch);
+    if (!save(KEY_LASTSENT, { at: now, more: more, entries: batch })) return;
     entries = entries.filter(function (e) { return !ids[e.id]; });
     save(KEY_ENTRIES, entries);
     if (editingId && !entries.some(function (e) { return e.id === editingId; })) resetForm();
     renderList();
+    tidyPhotos();
   }
-  function sentMsg(n) {
+  function sentMsg(n, more) {
+    if (more) return (n === 1 ? '1 entry' : n + ' entries') + ' sent. The photos need more than one email: tap Send Entries again for the rest.';
     return (n === 1 ? '1 entry' : n + ' entries') + ' sent and removed from this list. ' +
       'If the email didn’t go, ⋮ > Restore last sent brings them back.';
   }
   function onSend() {
-    if (!entries.length) return;
-    var list = sortedForFile();
-    var xml = buildXml(list);
+    if (!entries.length || $('sendBtn').disabled) return;
+    var all = sortedForFile(), ids = photoIds(all);
+    $('sendBtn').disabled = true;
+    getPhotos(ids).then(function (got) {
+      var gone = ids.filter(function (id) { return !got[id]; }).length;
+      if (gone && !confirm((gone === 1 ? '1 photo is' : gone + ' photos are') + ' missing from this phone. Send the entries without ' + (gone === 1 ? 'it' : 'them') + '?')) return;
+      sendBatch(firstBatch(all, got), got, all.length);
+    }).catch(function (e) {
+      toast('Could not read the photos on this phone: ' + (e && e.message ? e.message : e), 6000);
+    }).then(function () { $('sendBtn').disabled = entries.length === 0; });
+  }
+  function sendBatch(list, got, total) {
+    var more = list.length < total;
+    var xml = buildXml(list, got);
     var base = 'Phone Entries ' + stampNow();
     // Chrome and Edge on Android refuse to share .xml files ("Permission denied") even when
     // canShare says yes. Chrome does allow .text (as text/plain), and on the PC opening a
@@ -615,21 +832,21 @@ button.mini {
     }
     if (ok) {
       navigator.share({ files: [f], title: base, text: list.length + ' contract entries from my phone' })
-        .then(function () { removeSent(list); toast(sentMsg(list.length), 6000); })
+        .then(function () { removeSent(list, more); toast(sentMsg(list.length, more), 6000); })
         .catch(function (e) {
           if (e && e.name === 'AbortError') toast('Not sent');
-          else saveForEmail(list, name, xml, 'Sharing was refused (' + (e && e.message ? e.message : e) + '), so the file was saved instead.\n\n');
+          else saveForEmail(list, more, name, xml, 'Sharing was refused (' + (e && e.message ? e.message : e) + '), so the file was saved instead.\n\n');
         });
       return;
     }
     // no file sharing here (a desktop browser, for example): save it to attach by hand
-    saveForEmail(list, name, xml, '');
+    saveForEmail(list, more, name, xml, '');
   }
-  function saveForEmail(list, name, xml, why) {
+  function saveForEmail(list, more, name, xml, why) {
     download(name, xml, 'text/plain');
     if (confirm(why + 'Saved "' + name + '" to Downloads. Attach it to an email to yourself.\n\nRemove these entries from the list now?')) {
-      removeSent(list);
-      toast(sentMsg(list.length), 6000);
+      removeSent(list, more);
+      toast(sentMsg(list.length, more), 6000);
     }
   }
   function onRestore() {
@@ -651,8 +868,11 @@ button.mini {
     closeMenu();
     if (!entries.length) { toast('No entries to back up'); return; }
     var base = 'Phone Entries backup ' + stampNow() + '.xml';
-    download(base, buildXml(sortedForFile()), 'application/xml');
-    toast('Saved ' + base + ' to Downloads', 4500);
+    var list = sortedForFile();
+    getPhotos(photoIds(list)).then(function (got) {
+      download(base, buildXml(list, got), 'application/xml');
+      toast('Saved ' + base + ' to Downloads', 4500);
+    }).catch(function (e) { toast('Could not read the photos on this phone: ' + (e && e.message ? e.message : e), 6000); });
   }
   function onClearSent() {
     closeMenu();
@@ -663,6 +883,7 @@ button.mini {
     save(KEY_ENTRIES, entries);
     if (editingId && !entries.some(function (e) { return e.id === editingId; })) resetForm();
     renderList();
+    tidyPhotos();
     toast(n + (n === 1 ? ' entry' : ' entries') + ' cleared');
   }
 
@@ -704,6 +925,8 @@ button.mini {
   $('hPlus').addEventListener('click', function () { stepHours(0.5); });
   $('fNote').addEventListener('input', autoGrow);
   $('copyNote').addEventListener('click', copyNote);
+  $('addPhotos').addEventListener('click', function () { $('photoFiles').click(); });
+  $('photoFiles').addEventListener('change', onPhotosPicked);
   $('fClient').addEventListener('change', function () {
     $('fClientOther').classList.toggle('hidden', this.value !== OTHER);
     if (this.value === OTHER) $('fClientOther').focus();
@@ -717,6 +940,7 @@ button.mini {
 
   showListsInfo();
   resetForm();
+  tidyPhotos();
 
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     navigator.serviceWorker.register('sw.js').catch(function () { /* still works online */ });
