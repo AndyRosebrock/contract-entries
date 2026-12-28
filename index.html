@@ -239,7 +239,7 @@ button.mini:disabled { opacity: .5; }
   var prefs = load(KEY_PREFS, {});
   var editingId = null;
 
-  var MAX_PHOTOS = 10;                // per entry
+  var MAX_PHOTOS = 20;                // per entry
   var PHOTO_SIDE = 2048;              // longest side sent, in pixels
   var MAX_SEND = 12 * 1024 * 1024;    // photo text in one file, so the email isn't refused
   var formPhotos = [];                // photos on the entry in the form: { id, thumb, b64 until saved }
@@ -774,14 +774,27 @@ button.mini:disabled { opacity: .5; }
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
   }
-  // the oldest entries whose photos fit in one email; at least one entry
+  // the oldest entries whose photos fit in one email; at least one entry. An entry with too
+  // many photos for one email goes in parts: the first carries what fits, and `rest` lists the
+  // photos still to send. Importing the next part adds its photos to the same entry.
   function firstBatch(list, got) {
     var size = 0, n = 0;
+    var len = function (id) { return got[id] ? got[id].b64.length : 0; };
     while (n < list.length) {
-      var add = (list[n].photos || []).reduce(function (s, id) { return s + (got[id] ? got[id].b64.length : 0); }, 0);
+      var add = (list[n].photos || []).reduce(function (s, id) { return s + len(id); }, 0);
       if (n && add && size + add > MAX_SEND) break;
       size += add;
       n++;
+    }
+    if (n === 1 && size > MAX_SEND) {
+      var ids = list[0].photos, k = 1, sum = len(ids[0]);
+      while (k < ids.length && sum + len(ids[k]) <= MAX_SEND) { sum += len(ids[k]); k++; }
+      if (k < ids.length) {
+        var part = JSON.parse(JSON.stringify(list[0]));
+        part.photos = ids.slice(0, k);
+        part.rest = ids.slice(k);
+        return [part];
+      }
     }
     return list.slice(0, n);
   }
@@ -789,19 +802,35 @@ button.mini:disabled { opacity: .5; }
   // When photos split a send over several emails, they all count as that one batch.
   function removeSent(list, more) {
     var now = isoLocal(new Date());
-    var ids = {};
-    list.forEach(function (e) { ids[e.id] = true; });
+    var ids = {}, rest = {};
+    list.forEach(function (e) { ids[e.id] = true; if (e.rest) rest[e.id] = e.rest; });
     var batch = list.map(function (e) { var c = JSON.parse(JSON.stringify(e)); c.sent = true; c.sentAt = now; return c; });
     var last = load(KEY_LASTSENT, null);
-    if (last && last.more) batch = last.entries.filter(function (e) { return !ids[e.id]; }).concat(batch);
+    if (last && last.more) {
+      // an entry sent in parts: put its earlier photos back with it
+      batch.forEach(function (c) {
+        last.entries.forEach(function (e) {
+          if (e.id === c.id && e.rest) c.photos = joinIds(e.photos, c.photos);
+        });
+      });
+      batch = last.entries.filter(function (e) { return !ids[e.id]; }).concat(batch);
+    }
     if (!save(KEY_LASTSENT, { at: now, more: more, entries: batch })) return;
-    entries = entries.filter(function (e) { return !ids[e.id]; });
+    // an entry with photos still to send stays, with just those
+    entries.forEach(function (e) { if (rest[e.id]) { e.photos = rest[e.id]; e.sent = false; } });
+    entries = entries.filter(function (e) { return !ids[e.id] || rest[e.id]; });
     save(KEY_ENTRIES, entries);
-    if (editingId && !entries.some(function (e) { return e.id === editingId; })) resetForm();
+    if (editingId && ids[editingId]) resetForm();
     renderList();
     tidyPhotos();
   }
-  function sentMsg(n, more) {
+  function joinIds(a, b) {
+    return a.concat(b.filter(function (id) { return a.indexOf(id) < 0; }));
+  }
+  function sentMsg(list, more) {
+    var n = list.length, part = n === 1 && list[0].rest;
+    if (part) return list[0].photos.length + ' of ' + (list[0].photos.length + part.length) + ' photos sent. ' +
+      'The rest need another email: tap Send Entries again.';
     if (more) return (n === 1 ? '1 entry' : n + ' entries') + ' sent. The photos need more than one email: tap Send Entries again for the rest.';
     return (n === 1 ? '1 entry' : n + ' entries') + ' sent and removed from this list. ' +
       'If the email didn’t go, ⋮ > Restore last sent brings them back.';
@@ -819,7 +848,7 @@ button.mini:disabled { opacity: .5; }
     }).then(function () { $('sendBtn').disabled = entries.length === 0; });
   }
   function sendBatch(list, got, total) {
-    var more = list.length < total;
+    var more = list.length < total || !!list[0].rest;
     var xml = buildXml(list, got);
     var base = 'Phone Entries ' + stampNow();
     // Chrome and Edge on Android refuse to share .xml files ("Permission denied") even when
@@ -832,7 +861,7 @@ button.mini:disabled { opacity: .5; }
     }
     if (ok) {
       navigator.share({ files: [f], title: base, text: list.length + ' contract entries from my phone' })
-        .then(function () { removeSent(list, more); toast(sentMsg(list.length, more), 6000); })
+        .then(function () { removeSent(list, more); toast(sentMsg(list, more), 6000); })
         .catch(function (e) {
           if (e && e.name === 'AbortError') toast('Not sent');
           else saveForEmail(list, more, name, xml, 'Sharing was refused (' + (e && e.message ? e.message : e) + '), so the file was saved instead.\n\n');
@@ -844,9 +873,10 @@ button.mini:disabled { opacity: .5; }
   }
   function saveForEmail(list, more, name, xml, why) {
     download(name, xml, 'text/plain');
-    if (confirm(why + 'Saved "' + name + '" to Downloads. Attach it to an email to yourself.\n\nRemove these entries from the list now?')) {
+    if (confirm(why + 'Saved "' + name + '" to Downloads. Attach it to an email to yourself.\n\n' +
+      (list[0].rest ? 'Take these ' + list[0].photos.length + ' photos off the entry on this phone now?' : 'Remove these entries from the list now?'))) {
       removeSent(list, more);
-      toast(sentMsg(list.length, more), 6000);
+      toast(sentMsg(list, more), 6000);
     }
   }
   function onRestore() {
@@ -855,14 +885,24 @@ button.mini:disabled { opacity: .5; }
     var have = {};
     entries.forEach(function (e) { have[e.id] = true; });
     var back = last && last.entries ? last.entries.filter(function (e) { return !have[e.id]; }) : [];
-    if (!back.length) { toast(last ? 'The last sent entries are already in the list' : 'Nothing has been sent yet'); return; }
-    if (!confirm('Put back the ' + (back.length === 1 ? 'entry' : back.length + ' entries') + ' sent ' +
-      String(last.at).replace('T', ' ').slice(0, 16) + '?\n\nThey come back marked Sent. Send Entries sends them again, ' +
+    // an entry sent in parts is still here with the photos not sent yet: its sent ones come back
+    var parts = last && last.entries ? last.entries.filter(function (e) { return e.rest && have[e.id]; }) : [];
+    var n = back.length + parts.length;
+    if (!n) { toast(last ? 'The last sent entries are already in the list' : 'Nothing has been sent yet'); return; }
+    if (!confirm('Put back the ' + (n === 1 ? 'entry' : n + ' entries') + ' sent ' +
+      String(last.at).replace('T', ' ').slice(0, 16) + '?\n\n' +
+      (parts.length ? 'Photos already sent go back on their entry. ' : 'They come back marked Sent. ') + 'Send Entries sends them again, ' +
       'and Import Entries skips any that are already in the database.')) return;
+    entries.forEach(function (e) {
+      parts.forEach(function (p) { if (p.id === e.id) e.photos = joinIds(p.photos, e.photos || []); });
+    });
+    last.entries.forEach(function (e) { delete e.rest; });      // whole again
+    save(KEY_LASTSENT, last);
     entries = entries.concat(back);
     save(KEY_ENTRIES, entries);
+    if (parts.length && editingId) resetForm();
     renderList();
-    toast((back.length === 1 ? '1 entry' : back.length + ' entries') + ' restored');
+    toast((n === 1 ? '1 entry' : n + ' entries') + ' restored');
   }
   function onBackup() {
     closeMenu();
